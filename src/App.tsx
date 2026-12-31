@@ -41,6 +41,7 @@ import {
   type LanguageDetectionResult,
 } from './lib/languageDetector';
 import { getLanguageAdapter, TraceApiError } from './lib/adapters';
+import { buildApiUrl } from './lib/apiConfig';
 import { TraceReplayEngine } from './lib/replayEngine';
 import { analyzeProgramExecution } from './lib/programAnalyzer';
 import { buildDeterministicErrorHelp, type CodeExample } from './lib/explain';
@@ -800,9 +801,9 @@ export default function App() {
 
         // Non-blocking Gemini simple-English purpose enrichment (respects user AI privacy setting)
         if (settings.aiSimulationEnabled) {
-          void fetch('/api/explain', {
+          void fetch(buildApiUrl('/api/explain'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
             body: JSON.stringify({
               lang: document.language,
               code: targetCode,
@@ -890,9 +891,9 @@ export default function App() {
         // Only ask AI for code-fix suggestions when AI is enabled and the error is a user code error
         if (settings.aiSimulationEnabled && immediateHelp.isUserCodeError !== false) {
           setErrorHelpLoading(true);
-          void fetch('/api/error-help', {
+          void fetch(buildApiUrl('/api/error-help'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
             body: JSON.stringify({
               lang: targetLang,
               code: targetCode,

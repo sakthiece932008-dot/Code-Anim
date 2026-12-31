@@ -73,17 +73,30 @@ npm install
 
 ---
 
-## Required Environment Variables
+## Environment Variables
 
-Create a `.env` file based on `.env.example`:
+During **Google AI Studio development and preview**, all deployment variables are **optional** and use safe same-origin defaults automatically (`VITE_API_BASE_URL=""`, `VITE_BASE_PATH="/"`, `GEMINI_MODEL="gemini-4-hydrogen"`, `ALLOWED_ORIGINS=""`, `BACKEND_ONLY="false"`, `ENABLE_UNTRUSTED_EXECUTION="false"`). You do not need a Render URL or GitHub Pages URL before deploying.
 
-| Variable | Required | Description |
+For local overrides or production deployment, see `.env.example` (never commit real API keys to Git):
+
+### Frontend (Vite / GitHub Pages — public config only)
+
+| Variable | Dev / Preview Default | Production (GitHub Pages) |
 | :--- | :--- | :--- |
-| `GEMINI_API_KEY` | Required for AI Simulation & AI Tutor | Server-side Google Gemini API key. Never exposed to the browser bundle. |
-| `PORT` | Optional (default `3000`) | HTTP port for the Express server. |
-| `NODE_ENV` | Optional (`development` / `production`) | Set to `production` to serve the compiled `dist/` frontend bundle. |
+| `VITE_API_BASE_URL` | `""` (same-origin `/api/*`) | Set in GitHub Actions Repository Variables to your Render URL (e.g. `https://code-anim-api.onrender.com`). Never put secrets in `VITE_*` variables. |
+| `VITE_BASE_PATH` | `"/"` | Automatically set by `.github/workflows/deploy.yml` via `actions/configure-pages` (e.g. `/code-anim/`). |
 
-Never commit real API keys to version control.
+### Backend (Express / Render — server-side only)
+
+| Variable | Dev / Preview Default | Production (Render) |
+| :--- | :--- | :--- |
+| `GEMINI_API_KEY` | Server-side env var | Required on Render for AI Simulation, Explanations & Tutor. Never committed to Git or bundled into the browser. |
+| `GEMINI_MODEL` | `"gemini-4-hydrogen"` (fallback `"gemini-3.1-flash-lite"`) | Optional override for the Gemini model. |
+| `ALLOWED_ORIGINS` | `""` (allows same-origin preview automatically) | Required on Render for cross-origin GitHub Pages calls (e.g. `https://<your-github-username>.github.io`). |
+| `NODE_ENV` | `"development"` | Set to `"production"` in `render.yaml`. |
+| `BACKEND_ONLY` | `"false"` (serves Vite SPA + `/api/*`) | Set to `"true"` in `render.yaml` for API-only hosting. |
+| `ENABLE_UNTRUSTED_EXECUTION` | `"false"` (Python uses AI Simulation safely) | Set to `"false"` in `render.yaml`. |
+| `PORT` | `3000` | Injected automatically by Render (binds to `0.0.0.0`). |
 
 ---
 
@@ -92,6 +105,7 @@ Never commit real API keys to version control.
 Start the full-stack development server (Express API + Vite middleware on port 3000):
 
 ```bash
+npm ci
 npm run dev
 ```
 
@@ -109,56 +123,58 @@ npx tsx tests/phase25.test.ts
 npx tsx tests/phase5.test.ts
 npx tsx tests/phase55.test.ts
 npx tsx tests/phase6.test.ts
+npx tsx tests/universal.test.ts
+npx tsx tests/gh-render-production.test.ts
 ```
 
 ---
 
-## Production Build & Running Locally
+## Production Build & GitHub Pages + Render Deployment
 
-Build the optimized static frontend bundle into `dist/`:
+Build the frontend (`dist/`) and compiled Render Express backend (`dist-server/server.mjs`):
 
 ```bash
+npm ci
 npm run build
+npm run build:server
 ```
 
-Run the production server (serves `dist/` and all `/api/*` endpoints):
+Run standalone locally in production mode (serves `dist/` + `/api/*`):
 
 ```bash
-NODE_ENV=production npm start
+NODE_ENV=production ENABLE_UNTRUSTED_EXECUTION=false npm start
 ```
 
----
+### GitHub Pages (Frontend) + Render (Backend)
 
-## Deployment
+Code Anim is preconfigured for automated GitHub Pages frontend hosting and Render Express backend hosting:
 
-Code Anim is a standard Node.js + Express full-stack application (`server.ts`) that serves its compiled Vite SPA (`dist/`):
+- **`.github/workflows/deploy.yml`** — GitHub Actions workflow that runs `npm ci`, builds `dist/` with the repository's Pages `VITE_BASE_PATH` and `VITE_API_BASE_URL`, generates `dist/404.html` + `dist/.nojekyll` for SPA refresh support, and deploys to GitHub Pages.
+- **`render.yaml`** — Render Web Service Blueprint building `dist-server/server.mjs` (`npm ci && npm run build:server`), starting with `node dist-server/server.mjs` bound to `0.0.0.0` + `process.env.PORT`, health-checked at `/api/health`.
+- **`backend/app.ts` & `server.ts`** — Express API with strict GitHub Pages CORS allowlisting, server-side Gemini authentication, JSON-only error boundaries (never HTML), and production untrusted-execution lockout.
 
-1. Set `GEMINI_API_KEY` and `NODE_ENV=production` in your hosting provider's secret/environment configuration.
-2. Run `npm install && npm run build` during the build step.
-3. Start the service with `npm start` (runs `node server.ts` on `process.env.PORT || 3000`).
-4. Verify `GET /api/health` returns `{ "ok": true, "aiConfigured": true }`.
+See **[GITHUB_DEPLOYMENT.md](./GITHUB_DEPLOYMENT.md)** for the complete step-by-step deployment and verification guide.
 
 ---
 
 ## Security & Privacy Architecture
 
-- **Server-Side Secrets Only** — `GEMINI_API_KEY` is read exclusively in `server.ts` and is never bundled into client JavaScript.
-- **Strict API JSON Boundary** — All `/api/*` routes return structured JSON (`400`/`404`/`405`/`429`/`502`/`503`/`504`) and never fall through to HTML.
+- **Server-Side Secrets Only** — `GEMINI_API_KEY` is read exclusively in `backend/app.ts` on Render and is never committed to Git or bundled into `dist/`.
+- **Strict API JSON Boundary** — All `/api/*` routes return structured JSON (`400`/`403`/`404`/`405`/`429`/`502`/`503`/`504`) and never fall through to HTML.
+- **CORS Allowlisting** — Cross-origin browser calls require matching `ALLOWED_ORIGINS` in production (automatically normalizing GitHub Pages repository URLs to their browser origin) and handle `OPTIONS` preflight cleanly.
 - **Rate Limiting & Payload Bounds** — Compute and AI routes enforce per-IP sliding-window rate limits, a 100 KB source-code limit, a 16 KB stdin limit, and a 512 KB upload/import validation limit.
 - **Execution Isolation**:
-  - JavaScript & TypeScript run inside a client-side Web Worker with a hard execution timeout, step cap, and worker termination.
-  - Python runs inside a separate subprocess with CPU/memory limits, blocked network/file I/O modules, and a hard timeout.
+  - JavaScript & TypeScript run inside the user's client-side Web Worker with a hard timeout and worker termination (`/api/transpile-ts` strips types via `esbuild` without executing user code).
   - Java, C, and C++ subset programs run inside an in-process deterministic AST interpreter with strict step and recursion caps (no native compiler invocation on untrusted code).
+  - Untrusted Python subprocess execution is **disabled in public production** (`ENABLE_UNTRUSTED_EXECUTION=false` when `NODE_ENV=production`) so untrusted code never runs alongside server credentials; Python automatically uses clearly labeled Gemini AI Simulation in production.
 - **Local-First User Data** — Saved projects, execution history, and settings are stored only in the user's browser `localStorage` and can be cleared in Settings.
-
-### Security Limitations
-
-For high-volume or adversarial public multi-tenant deployments, the Python subprocess uses OS resource limits and import/builtin restrictions rather than full container or microVM sandboxing. Production operators exposing Python execution to untrusted internet traffic should run the Python tracer inside an isolated container/microVM (such as gVisor, Firecracker, or an ephemeral Docker sandbox with no network access).
 
 ---
 
 ## Known Limitations
 
+- **Python Execution in Public Production** — Untrusted Python subprocesses are disabled in public production (`ENABLE_UNTRUSTED_EXECUTION=false`) for security; Python automatically uses Gemini AI Simulation unless a separate credential-free sandbox container is provisioned.
 - **Built-in C/C++/Java Interpreter Subset** — Covers standard procedural/algorithmic code (variables, arithmetic, strings, arrays/`vector`, conditionals, loops, functions, recursion, `Scanner`/`scanf`/`cin`, `println`/`printf`/`cout`). Programs using classes/inheritance, raw pointers, or external libraries automatically escalate to AI Simulation.
 - **AI Simulation Availability & Quota** — Languages routed through Gemini AI Simulation depend on upstream Gemini API quota and availability. If the API is rate-limited or temporarily unavailable, Code Anim returns a clear non-code error message rather than blaming your source code.
 - **Local Browser Storage** — Projects and execution history are stored per device/browser via `localStorage` (no cloud account sync).
+

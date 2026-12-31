@@ -28,6 +28,7 @@ import type {
   TraceDocument,
 } from '../types/trace';
 import type { ReconstructedFrame } from '../lib/replayEngine';
+import { buildApiUrl } from '../lib/apiConfig';
 import {
   buildStepExplanationBreakdown,
   formatValue,
@@ -354,9 +355,9 @@ export const WorkspaceRightPanel = memo(function WorkspaceRightPanel({
         : '';
 
       try {
-        const res = await fetch('/api/tutor', {
+        const res = await fetch(buildApiUrl('/api/tutor'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
             question: q,
@@ -378,13 +379,21 @@ export const WorkspaceRightPanel = memo(function WorkspaceRightPanel({
           }),
         });
 
-        const data = (await res.json()) as {
+        const rawTutorText = await res.text();
+        let data: {
           answer?: string;
           isPrediction?: boolean;
           provider?: string;
           note?: string;
           error?: string;
-        };
+        } = {};
+        try {
+          data = JSON.parse(rawTutorText) as typeof data;
+        } catch {
+          throw new Error(
+            `The Tutor API returned an unexpected non-JSON response (HTTP ${res.status}). Check your backend API configuration.`
+          );
+        }
 
         if (!res.ok) {
           throw new Error(data.error || `Tutor request failed (HTTP ${res.status}).`);
@@ -578,6 +587,10 @@ export const WorkspaceRightPanel = memo(function WorkspaceRightPanel({
               sourceCode={code}
               traceDocument={traceDocument}
               currentStepIndex={currentStepIndex}
+              totalSteps={totalSteps}
+              activeExecutionMode={activeExecutionMode}
+              programPurpose={executionSummary?.purpose}
+              effectiveTheme={effectiveTheme}
               aiVisualScene={aiVisualScene}
               frame={frame}
               prevFrame={prevFrame}

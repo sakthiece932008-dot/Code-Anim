@@ -14,6 +14,7 @@ import {
 } from './languageRegistry';
 import { JS_ADAPTER_META } from './jsTracer';
 import { runJavaScriptInWorker } from './jsWorkerRunner';
+import { buildApiUrl, isApiBaseUrlConfigured } from './apiConfig';
 
 export class TraceApiError extends Error {
   readonly category: ErrorCategory;
@@ -195,12 +196,15 @@ export function parseTraceApiResponse(params: {
     /^<html\b/i.test(trimmed);
 
   if (looksLikeHtml) {
+    const configHint = isApiBaseUrlConfigured()
+      ? `Check that VITE_API_BASE_URL points to your live Render backend URL and that /api/trace is running.`
+      : `VITE_API_BASE_URL is not configured; static hosting served HTML instead of routing /api/trace to the backend.`;
     throw new TraceApiError({
       message: `The server returned an HTML page instead of JSON trace data (HTTP ${status}).`,
       category: 'api_response_error',
       code: 'HTML_RESPONSE_INSTEAD_OF_JSON',
       httpStatus: status,
-      technicalDetail: `Expected application/json from /api/trace, received ${contentType || 'HTML'} (HTTP ${status}). Snippet: ${safeSnippet}`,
+      technicalDetail: `Expected application/json from ${buildApiUrl('/api/trace')}, received ${contentType || 'HTML'} (HTTP ${status}). ${configHint} Snippet: ${safeSnippet}`,
     });
   }
 
@@ -321,7 +325,7 @@ class TypeScriptWorkerAdapter implements LanguageTracerAdapter {
   ): Promise<TraceDocument> {
     let transpileRes: Response;
     try {
-      transpileRes = await fetch('/api/transpile-ts', {
+      transpileRes = await fetch(buildApiUrl('/api/transpile-ts'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ code }),
@@ -415,7 +419,7 @@ class ServerTraceAdapter implements LanguageTracerAdapter {
 
     let response: Response;
     try {
-      response = await fetch('/api/trace', {
+      response = await fetch(buildApiUrl('/api/trace'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

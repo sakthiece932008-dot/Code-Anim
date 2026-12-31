@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: code-anim-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build:server
+    startCommand: node dist-server/server.mjs
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: BACKEND_ONLY
+        value: "true"
+      - key: ENABLE_UNTRUSTED_EXECUTION
+        value: "false"
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen
+      # Set in Render Dashboard -> Environment (NEVER commit real API keys)
+      - key: GEMINI_API_KEY
+        sync: false
+      # Set in Render Dashboard -> Environment to your GitHub Pages origin, e.g.:
+      # https://<your-github-username>.github.io
+      - key: ALLOWED_ORIGINS
+        sync: false
